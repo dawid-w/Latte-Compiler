@@ -232,13 +232,16 @@ initVar p1  varType ((NoInit p2 ident) : items) = do
   addVar p1 varType ident
   initVar p1 varType items
 initVar p1 varType ((Init p2 ident expr) : items) = do
+  checkExpr expr
   addVar p1 varType ident
   checkStmt CVoid (Ass p1 (LVar p2 ident) expr)
   initVar p1 varType items
-  -- case lvalue of
-  --   (LVar p2 ident) -> initVar p1 varType items
-  --   (LSField p2 expr ident) -> initVar p1 varType items
 
+checkExpr :: Expr -> Compl ()
+checkExpr expr = do
+  eType <- getExprType expr
+  _ <- assertExprType expr eType
+  return ()
 
 checkReturn :: [Stmt] -> CType -> Compl Bool
 checkReturn []                       CVoid        = return True
@@ -283,6 +286,7 @@ checkReturn ((BStmt pos block) : stmts) expectedType = do
   r1 <- checkReturn bStmts expectedType
   r2 <- checkReturn stmts expectedType
   return (r1 || r2)
+checkReturn ((SExp p1 (EApp p2 (Ident "error") exprs)):stmts) _ =  return True
 checkReturn (stmt : stmts) expectedType = checkReturn stmts expectedType
 
 newContext :: (Ident, (CType, Bool)) -> (Ident, (CType, Bool))
@@ -368,8 +372,8 @@ getExprType (EString pos string  ) = return CStr
 getExprType (EApp pos ident exprs) = do
   (CFun retType args) <- assertDecl pos ident
   return retType
-getExprType (EStruct p ident) = return $ CClass ident [] -- TODO
-getExprType (ENull   p ident) = return $ CClass ident [] -- TODO
+getExprType (EStruct p ident  ) = return $ CClass ident [] -- TODO
+getExprType (ENull   p ident  ) = return $ CClass ident [] -- TODO
 
 getField :: [(CType, Ident)] -> Ident -> CType
 getField ((ctype, fieldIdent) : fields) ident
