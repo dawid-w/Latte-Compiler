@@ -1,8 +1,9 @@
 module Compiler where
 
 import           Control.Monad.Except
-import Control.Monad.State
-    ( MonadState(put, get), StateT(runStateT) )
+import           Control.Monad.State            ( MonadState(get, put)
+                                                , StateT(runStateT)
+                                                )
 import           Data.List
 import           Data.Map                      as Map
 import           Env
@@ -64,35 +65,25 @@ itemStr (item : items) = do
 compileFuncDef :: TopDef -> Compl LLVMCode
 compileFuncDef (SDef __ (Ident name) items) = do
   itemsS <- itemStr items
-  return ("%" ++ name ++ " = type {\n" ++ tab itemsS ++ "\n}\n") --TODO
+  return ("%" ++ name ++ " = type {\n" ++ tab itemsS ++ "\n}\n")
 compileFuncDef (FnDef _ retType (Ident name) args block) = do
   let ctype = getCType retType
   prevState                <- get
   (argsCode, initArgsCode) <- compileArgs args
   blockCode                <- compileBlock block
   newState                 <- get
-  -- TODO:
+
   put newState { sPenv  = sPenv prevState
                , sVenv  = sVenv prevState
                , sStore = sStore prevState
                }
-  let blockCore =
-        "\ndefine "
-          ++ show ctype
-          ++ " @"
-          ++ name
-          ++ "("
-          ++ argsCode
-          ++ ") {\n"
-          ++ initArgsCode
-          ++ "\n"
-          ++ blockCode
+  let blockCore = show $ DefineI ctype name argsCode initArgsCode blockCode
 
   case ctype of
     CVoid -> return $ blockCore ++ show RetVoidI ++ "}\n"
     CStr  -> return $ blockCore ++ show RetDummyStrI ++ "}\n"
     CClass (Ident name) fields ->
-      return $ blockCore ++ ";TODO \n ret %" ++ name ++ "* null \n}\n"
+      return $ blockCore ++ "ret %" ++ name ++ "* null \n}\n"
     _ -> return $ blockCore ++ show (RetDummyI ctype) ++ "}\n"
 
 compileArgs :: [Arg] -> Compl (ArgsCode, InitArgsCode)
@@ -138,30 +129,18 @@ compileStmt (Decl __ varType        items) = initVar (getCType varType) items
 compileStmt (Ass  __ (LVar p ident) expr ) = do
   (exprReg, exprCode, _) <- compileExpr expr
   (varType, var)         <- getVar ident
-  return
-    (  "\n;--- "
-    ++ show ident
-    ++ " = "
-    ++ show expr
-    ++ " ---\n"
-    ++ exprCode
-    ++ show (SetV var varType exprReg)
-    ++ ";--- End of assignment --\n\n"
-    )
+  return (exprCode ++ show (SetV var varType exprReg))
 compileStmt (Ass __ (LSField p2 expr2 ident) expr) = do
-  (exprReg , exprCode , (CClass classIdent fields)) <- compileExpr expr2
-  (exprReg2, exprCode2, vtype                     ) <- compileExpr expr
+  (exprReg , exprCode , CClass classIdent fields) <- compileExpr expr2
+  (exprReg2, exprCode2, vtype                   ) <- compileExpr expr
 
-  (CClass _ fields) <- getClass classIdent
+  (CClass _ fields)                               <- getClass classIdent
   let (fieldType, fieldNum) = getFieldNum fields ident
 
   reg <- useNewReg
   return
-    (  ";--- Assigning to obj.field ---\n"
-    ++ exprCode
-    ++ exprCode2
-    ++ show (SetFieldI reg classIdent exprReg fieldNum exprReg2 fieldType)
-    ++ "\n;--- End assigning to obj.field ---\n\n"
+    (exprCode ++ exprCode2 ++ show
+      (SetFieldI reg classIdent exprReg fieldNum exprReg2 fieldType)
     )
 compileStmt (Incr __ ident) = compileStmt
   (Ass __
@@ -187,7 +166,7 @@ compileStmt (VRet _                   ) = return (show VRetI)
 compileStmt (Cond _ (ELitTrue  _) stmt) = compileStmt stmt
 compileStmt (Cond _ (ELitFalse _) stmt) = return ""
 compileStmt (Cond __ expr stmt) =
-  compileStmt (CondElse __ expr stmt (Empty __)) --TODO: Optymalizacja
+  compileStmt (CondElse __ expr stmt (Empty __))
 compileStmt (CondElse _ (ELitTrue  _) stmt1 stmt2) = compileStmt stmt1
 compileStmt (CondElse _ (ELitFalse _) stmt1 stmt2) = compileStmt stmt2
 compileStmt (CondElse _ expr          stmt1 stmt2) = do
@@ -221,9 +200,7 @@ allocObj classIdent varIdent = do
   (Reg n)   <- useNewReg
   let varIdent = "_tmp" ++ show n
 
-
-  let declCode = show (AddClassI varIdent newVar classType)
-  return (declCode)
+  return $ show (AddClassI varIdent newVar classType)
 
 
 initVar :: CType -> [Item] -> Compl LLVMCode
@@ -287,13 +264,10 @@ type ExprResult = (Val, LLVMCode, CType)
 compileExpr :: Expr -> Compl ExprResult
 compileExpr (ENull __ ident) = do
   (ctype, fields) <- getProc ident
-  return (NullV ctype, "", ctype)--TODO
+  return (NullV ctype, "", ctype)
 compileExpr (EStruct __ ident) = do
   (ctype, fields) <- getProc ident
   let (CClass (Ident name) fields) = ctype
-
-  -- var <- lastVar
-  -- newVar <- addVar ctype ident
 
   Reg r1   <- useNewReg
   code     <- allocObj ident (Ident (show r1))
@@ -301,23 +275,10 @@ compileExpr (EStruct __ ident) = do
   (_, var) <- getVar (Ident (show r1))
   res      <- useNewReg
 
-  let code2 =
-        show res
-          ++ " = load %"
-          ++ name
-          ++ "*, %"
-          ++ name
-          ++ "** "
-          ++ show var
-          ++ "\n"
+  let code2 = show $ GetV (VarV var) ctype res
 
   initCode <- initStructFields (Ident (show r1)) fields
-
-  return
-    ( RegV res
-    , "\n;INIT NEW\n" ++ code ++ "\n;-END-\n\n" ++ code2 ++ initCode
-    , (CClass (Ident name) fields)
-    )--TODO
+  return (RegV res, code ++ code2 ++ initCode, CClass (Ident name) fields)
 compileExpr (EAdd __ e1 (Plus  __Op) e2) = compileBinExpr e1 AddOp e2
 compileExpr (EAdd __ e1 (Minus __Op) e2) = compileBinExpr e1 SubOp e2
 compileExpr (EMul __ e1 (Times __Op) e2) = compileBinExpr e1 MulOp e2
@@ -332,17 +293,11 @@ compileExpr (ELitFalse __) = do
   return (RegV reg, show reg ++ " = " ++ "or i1 0,0" ++ "\n", CBool)
 compileExpr (ELitInt __ num) = do
   reg <- useNewReg
-  return
-    ( RegV reg
-    , show reg ++ " = " ++ "or" ++ " i32 " ++ "0," ++ show num ++ "\n"
-    , CInt
-    )
+  return (RegV reg, show reg ++ " = or i32 0," ++ show num ++ "\n", CInt)
 compileExpr (EVar __ (LVar p2 ident)) = do
   (vtype, var) <- getVar ident
-  case vtype of
-    _ -> do
-      reg <- useNewReg
-      return (RegV reg, show (GetV var vtype reg), vtype)
+  reg          <- useNewReg
+  return (RegV reg, show (GetV (VarV var) vtype reg), vtype)
 
 compileExpr (EVar __ (LSField p2 (EVar _ (LVar _ objIdent)) fieldIdent)) = do
   let objExpr = EVar __ (LVar __ objIdent)
@@ -353,111 +308,30 @@ compileExpr (EVar __ (LSField p2 (EVar _ (LVar _ objIdent)) fieldIdent)) = do
   let (ctype, fieldNum) = getFieldNum fields fieldIdent
 
   reg <- useNewReg
-  let fieldCode =
-        show reg
-          ++ " = getelementptr %"
-          ++ name
-          ++ ", %"
-          ++ name
-          ++ "* "
-          ++ show exprResult
-          ++ ", i32 0, i32 "
-          ++ show fieldNum
-          ++ "\n"
+  let fieldCode = show $ GetStructFieldI reg name exprResult fieldNum
 
   reg2 <- useNewReg
-  let accesCode =
-        show reg2
-          ++ " = load "
-          ++ show ctype
-          ++ ", "
-          ++ show ctype
-          ++ "* "
-          ++ show reg
-          ++ "\n"
+  let accesCode = show $ GetV (RegV reg) ctype reg2
 
-  return
-    ( RegV reg2
-    , "\n;--- Get "
-    ++ name
-    ++ "."
-    ++ identString fieldIdent
-    ++ "---\n"
-    ++ code
-    ++ fieldCode
-    ++ accesCode
-    ++ ";--- End of get field ---\n\n"
-    , ctype
-    )--TODO
-compileExpr (EVar __ (LSField p2 obj fieldIdent)) = do --TODO
-  (result1, code1, type1) <- compileExpr obj
-  let (CClass i f) = type1
-  ctype <- getClass i
-  let (CClass (Ident name) fields) = ctype
+  return (RegV reg2, code ++ fieldCode ++ accesCode, ctype)
+compileExpr (EVar _ (LSField _ obj fieldIdent)) = do
+  (result1, code1, CClass classIdent _) <- compileExpr obj
+  (CClass (Ident name) fields)          <- getClass classIdent
 
-  state <- get
   let (ctype, fieldNum) = getFieldNum fields fieldIdent
 
   reg <- useNewReg
-  let fieldCode =
-        show reg
-          ++ " = getelementptr %"
-          ++ name
-          ++ ", %"
-          ++ name
-          ++ "* "
-          ++ show result1
-          ++ ", i32 0, i32 "
-          ++ show fieldNum
-          ++ "\n"
+  let fieldCode = show $ GetStructFieldI reg name result1 fieldNum
 
   reg2 <- useNewReg
-  let accesCode =
-        show reg2
-          ++ " = load "
-          ++ show ctype
-          ++ ", "
-          ++ show ctype
-          ++ "* "
-          ++ show reg
-          ++ "\n"
+  let accesCode = show $ GetV (RegV reg) ctype reg2
 
-  return
-    ( RegV reg2
-    , "\n;--- Get "
-    ++ name
-    ++ "."
-    ++ identString fieldIdent
-    ++ "---\n"
-    ++ code1
-    ++ fieldCode
-    ++ accesCode
-    ++ ";--- End of get field ---\n\n"
-    , ctype
-    )
+  return (RegV reg2, code1 ++ fieldCode ++ accesCode, ctype)
 compileExpr (EApp __ (Ident name) exprs) = do
   (argStr , compileStr) <- compileArgsExpr exprs
   (retType, argsTypes ) <- getProc $ Ident name
   reg                   <- useNewReg
-  case retType of
-    CVoid -> return
-      ( RegV reg
-      , compileStr ++ "call void @" ++ name ++ "(" ++ argStr ++ ")\n"
-      , CVoid
-      )
-    _ -> return
-      ( RegV reg
-      , compileStr
-      ++ show reg
-      ++ " = call "
-      ++ show retType
-      ++ " @"
-      ++ name
-      ++ "("
-      ++ argStr
-      ++ ")\n"
-      , retType
-      )
+  return (RegV reg, compileStr ++ show (CallI reg retType name argStr), retType)
 compileExpr (EString __ str) = do
   reg <- useNewReg
   let (Reg num) = reg
@@ -472,8 +346,7 @@ compileExpr (EOr  _ e1 e2) = compileAndOr e1 LOr e2
 compileExpr (Not _ expr  ) = do
   (exprResult, code, ctype) <- compileExpr expr
   case exprResult of
-    BoolV False   -> return (BoolV True, code, CBool)
-    BoolV True    -> return (BoolV False, code, CBool)
+    BoolV v       -> return (BoolV (not v), code, CBool)
     RegV  exprReg -> do
       reg <- useNewReg
       return
@@ -491,7 +364,7 @@ compileExpr (Not _ expr  ) = do
       initialization string
 -}
 initStructFields :: Ident -> [(CType, Ident)] -> Compl String
-initStructFields objIdent []                             = return ""
+initStructFields objIdent [] = return ""
 initStructFields objIdent ((fieldType, fieldIdent) : fields) = do
   let lvalue = LSField __ (EVar __ (LVar __ objIdent)) fieldIdent
   results <- initStructFields objIdent fields
@@ -547,8 +420,7 @@ compileBinExpr e1 operator e2 = do
 
   case exprType of
     CStr -> do
-      (result, code, _) <- compileExpr
-        $ EApp (Just (0, 0)) (Ident "concat") [e1, e2]
+      (result, code, _) <- compileExpr $ EApp __ (Ident "concat") [e1, e2]
       return (result, code, CStr)
     _ -> do
       (result1, code1, type1) <- compileExpr e1
@@ -565,7 +437,7 @@ compileBinExpr e1 operator e2 = do
 compileCmpExpr :: Expr -> Expr -> RelOp -> Compl ExprResult
 compileCmpExpr e1 e2 operator = do
   (result1, code1, type1) <- compileExpr e1
-  (result2, code2, type2) <- compileExpr e2
+  (result2, code2, _    ) <- compileExpr e2
   resultRegister          <- useNewReg
   return
     ( RegV resultRegister
@@ -582,7 +454,6 @@ compileCmpExpr e1 e2 operator = do
 -}
 compileAndOr :: Expr -> LogicalOperator -> Expr -> Compl ExprResult
 compileAndOr e1 operator e2 = do
-  let __ = Just (0, 0)
   ident          <- logicalCmpVar
   initVarCode    <- initVar CBool [Init __ ident (ELitTrue __)]
   setVarToE1Code <- compileStmt (Ass __ (LVar __ ident) e1)

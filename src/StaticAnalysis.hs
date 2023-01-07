@@ -372,8 +372,8 @@ getExprType (EString pos string  ) = return CStr
 getExprType (EApp pos ident exprs) = do
   (CFun retType args) <- assertDecl pos ident
   return retType
-getExprType (EStruct p ident  ) = return $ CClass ident [] -- TODO
-getExprType (ENull   p ident  ) = return $ CClass ident [] -- TODO
+getExprType (EStruct p ident  ) = return $ CClass ident []
+getExprType (ENull   p ident  ) = return $ CClass ident []
 
 getField :: [(CType, Ident)] -> Ident -> CType
 getField ((ctype, fieldIdent) : fields) ident

@@ -7,6 +7,10 @@ import           Numeric
 import           Types
 
 
+{- Remove last element of the list
+  Params:
+    list
+-}
 deleteLast :: [a] -> [a]
 deleteLast []      = []
 deleteLast [h    ] = []
@@ -46,6 +50,10 @@ tab s = indention ++ tabH s
   indention :: String
   indention = "    "
 
+{- Add comments to begining and end of the string
+-}
+commentCode :: String -> String -> String -> String
+commentCode comment code e = ";------ " ++ comment ++ " ------\n\n" ++ code ++ "\n;------ Enf of " ++ comment ++ " ------\n\n"
 
 {- Get string with build-in functions declarations -}
 builtinFuncDeclarations :: String

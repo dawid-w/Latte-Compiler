@@ -23,7 +23,7 @@ data Instruction
   | AddClassI String Var CType
   | AddNullI Var CType
   | InitI Var CType
-  | GetV Var CType Register
+  | GetV Val CType Register
   | SetV Var CType Val
   | SetFieldI Register Ident Val Integer Val CType
   | BoolI Register BoolOp Val Val
@@ -35,18 +35,41 @@ data Instruction
   | RetVoidI
   | RetDummyStrI
   | RetDummyI CType
+  | GetStructFieldI Register String Val Integer
+  | DefineI CType String String String String
   deriving (Eq)
-
--- reg = getelementptr %name, %name* val, i32 num
--- store ctype val, ctype* reg
 
 instance Show Instruction where
   show :: Instruction -> String
+  show (DefineI ctype name argsCode initArgsCode blockCode) =
+    "\ndefine "
+      ++ show ctype
+      ++ " @"
+      ++ name
+      ++ "("
+      ++ argsCode
+      ++ ") {\n"
+      ++ initArgsCode
+      ++ "\n"
+      ++ blockCode
+
+  show (GetStructFieldI reg name val num) =
+    show reg
+      ++ " = getelementptr %"
+      ++ name
+      ++ ", %"
+      ++ name
+      ++ "* "
+      ++ show val
+      ++ ", i32 0, i32 "
+      ++ show num
+      ++ "\n"
   show (AddNullI v (CClass (Ident name) _)) =
     "\n;--- Struct ["
       ++ name
       ++ "] declaration ---\n"
-      ++ show v ++ " = alloca %"
+      ++ show v
+      ++ " = alloca %"
       ++ name
       ++ "*\n"
       ++ "store %"
@@ -98,9 +121,12 @@ instance Show Instruction where
       ++ show aType
       ++ "* "
       ++ show reg
+      ++ "\n"
   show RetVoidI          = "ret void\n"
   show RetDummyStrI      = "%_ = inttoptr i32 0 to i8*\n ret i8* %_\n"
   show (RetDummyI ctype) = "ret " ++ show ctype ++ " 0\n"
+  show (CallI reg CVoid name args) =
+    "call void @" ++ name ++ "(" ++ args ++ ")\n"
   show (CallI reg ctype name args) =
     show reg ++ " = call " ++ show ctype ++ " @" ++ name ++ "(" ++ args ++ ")\n"
   show (ConstI n len str) =
