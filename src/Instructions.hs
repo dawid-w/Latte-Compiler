@@ -14,13 +14,13 @@ import           Utils
 
 data Instruction
   = ArtI Register ArtOp Val Val
-  | CompareInstruction Register RelOp CType Val Val
+  | CompareI Register RelOp CType Val Val
   | BrI Val Label Label
   | JmpI Label
   | IfElseI Val Label Label Label String String
   | WhileI Val String Label Label Label String
   | AddV Var CType
-  | AddClassI String Var CType
+  | AddClassI Ident Var CType
   | AddNullI Var CType
   | InitI Var CType
   | GetV Val CType Register
@@ -30,10 +30,7 @@ data Instruction
   | RetI CType Val
   | CastStrI Register Int Int
   | ConstI Int Int String
-  | VRetI
   | CallI Register CType String String
-  | RetVoidI
-  | RetDummyStrI
   | RetDummyI CType
   | GetStructFieldI Register String Val Integer
   | DefineI CType String String String String
@@ -42,16 +39,17 @@ data Instruction
 instance Show Instruction where
   show :: Instruction -> String
   show (DefineI ctype name argsCode initArgsCode blockCode) =
-    "\ndefine "
-      ++ show ctype
-      ++ " @"
-      ++ name
-      ++ "("
-      ++ argsCode
-      ++ ") {\n"
-      ++ initArgsCode
-      ++ "\n"
-      ++ blockCode
+    commentCode (name ++ "() definition")
+      $  ("\ndefine " ++ show ctype ++ " @" ++ name)
+      ++ ("(" ++ argsCode ++ ")")
+      ++ " {\n"
+      ++ tab
+           (  commentCode "Initialize function's arguemtns" initArgsCode
+           ++ "\n"
+           ++ blockCode
+           ++ show (RetDummyI ctype)
+           )
+      ++ "\n}\n"
 
   show (GetStructFieldI reg name val num) =
     show reg
@@ -65,10 +63,7 @@ instance Show Instruction where
       ++ show num
       ++ "\n"
   show (AddNullI v (CClass (Ident name) _)) =
-    "\n;--- Struct ["
-      ++ name
-      ++ "] declaration ---\n"
-      ++ show v
+    show v
       ++ " = alloca %"
       ++ name
       ++ "*\n"
@@ -78,14 +73,11 @@ instance Show Instruction where
       ++ name
       ++ "** "
       ++ show v
-      ++ "\n;--- End of struct declaration ---\n\n"
+      ++ "\n"
   show (AddNullI v _) = ""
   show (AddClassI tmp v (CClass (Ident name) _)) =
-    "\n;--- Struct ["
-      ++ name
-      ++ "] declaration ---\n"
-      ++ "%"
-      ++ tmp
+    "%"
+      ++ identString tmp
       ++ " = alloca %"
       ++ name
       ++ "\n"
@@ -96,13 +88,12 @@ instance Show Instruction where
       ++ "store %"
       ++ name
       ++ "* %"
-      ++ tmp
+      ++ identString tmp
       ++ ", %"
       ++ name
       ++ "** "
       ++ show v
-      ++ "\n;--- End of struct declaration ---\n\n"
-  show (AddClassI tmp v _) = ""
+      ++ "\n"
   show (SetFieldI reg (Ident name) objVal num aVal aType) =
     show reg
       ++ "= getelementptr %"
@@ -122,9 +113,11 @@ instance Show Instruction where
       ++ "* "
       ++ show reg
       ++ "\n"
-  show RetVoidI          = "ret void\n"
-  show RetDummyStrI      = "%_ = inttoptr i32 0 to i8*\n ret i8* %_\n"
-  show (RetDummyI ctype) = "ret " ++ show ctype ++ " 0\n"
+  show (AddClassI tmp v _                     ) = ""
+  show (RetDummyI CVoid                       ) = "ret void\n"
+  show (RetDummyI CStr) = "%_ = inttoptr i32 0 to i8*\n ret i8* %_\n"
+  show (RetDummyI (CClass (Ident name) fields)) = "ret %" ++ name ++ "* null\n"
+  show (RetDummyI ctype                       ) = "ret " ++ show ctype ++ " 0\n"
   show (CallI reg CVoid name args) =
     "call void @" ++ name ++ "(" ++ args ++ ")\n"
   show (CallI reg ctype name args) =
@@ -153,7 +146,7 @@ instance Show Instruction where
       ++ ", "
       ++ show value2
       ++ "\n"
-  show (CompareInstruction resultRegister operator ctype value1 value2) =
+  show (CompareI resultRegister operator ctype value1 value2) =
     show resultRegister
       ++ " = icmp "
       ++ relOpToLLVM operator
@@ -190,18 +183,8 @@ instance Show Instruction where
   show (AddV var (CClass (Ident name) _)) =
     show var ++ " = alloca %" ++ name ++ "\n"
   show (AddV var ctype) = show var ++ " = alloca " ++ show ctype ++ "\n"
-
   show (InitI var ctype) =
     "store " ++ show ctype ++ " 0, " ++ show ctype ++ "* " ++ show var ++ "\n"
-  -- show (GetV reg (CClass (Ident name) _) resultReg) =
-  --   show resultReg
-  --     ++ " = load %"
-  --     ++ name
-  --     ++ ", %"
-  --     ++ name
-  --     ++ "* "
-  --     ++ show reg
-  --     ++ "\n"
   show (GetV reg ctype resultReg) =
     show resultReg
       ++ " = load "
@@ -211,9 +194,6 @@ instance Show Instruction where
       ++ "* "
       ++ show reg
       ++ "\n"
-  -- show (SetC reg var (CClass (Ident name) fields) reg) =
-  --   show reg ++ " = load %"++name++"*,%"++name++"** "++show var++
-  --   "\nstore %"++name++"* %r10, %"++name++"** %var1"
   show (SetV var ctype reg) =
     "store "
       ++ show ctype
@@ -227,7 +207,6 @@ instance Show Instruction where
   show (BoolI reg op v1 v2) =
     show reg ++ " = " ++ show op ++ " i1 " ++ show v1 ++ ", " ++ show v2 ++ "\n"
   show (RetI ctype v) = "ret " ++ show ctype ++ " " ++ show v ++ "\n"
-  show VRetI          = "ret void\n"
   show (WhileI exprReg exprCode lStart lTrue lEnd code) =
     show (JmpI lStart)
       ++ show lStart
@@ -240,7 +219,6 @@ instance Show Instruction where
       ++ show (JmpI lStart)
       ++ show lEnd
       ++ ": \n"
-
 
 data BoolOp
   = AndOp

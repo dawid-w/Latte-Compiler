@@ -28,11 +28,11 @@ prepString (c : str) = "\\" ++ pref (showHex (ord c) "") ++ prepString str
   pref str | length str > 1 = str
            | otherwise      = "0" ++ str
 
-{- Get unique variable name (for cmp expr) -}
-logicalCmpVar :: Compl Ident
-logicalCmpVar = do
+{- Get unique variable ident -}
+genVarIdent :: Compl Ident
+genVarIdent = do
   (Reg num) <- useNewReg
-  let ident = Ident $ "_logical_cmp_" ++ show num
+  let ident = Ident $ "__tmp__var__" ++ show num
   return ident
 
 {- Add indention before every line
@@ -52,8 +52,15 @@ tab s = indention ++ tabH s
 
 {- Add comments to begining and end of the string
 -}
-commentCode :: String -> String -> String -> String
-commentCode comment code e = ";------ " ++ comment ++ " ------\n\n" ++ code ++ "\n;------ Enf of " ++ comment ++ " ------\n\n"
+commentCode :: String -> String -> String
+commentCode comment code =
+  "\n;------ "
+    ++ comment
+    ++ " ------\n"
+    ++ code
+    ++ "\n;------ Enf of "
+    ++ comment
+    ++ " ------\n\n"
 
 {- Get string with build-in functions declarations -}
 builtinFuncDeclarations :: String

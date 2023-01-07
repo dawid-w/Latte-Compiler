@@ -36,8 +36,7 @@ compileTopDefs (Program _ defs) = do
   addFuncDefinition defs
   code  <- compileFuncDefs defs
   state <- get
-  let strDeclarations = intercalate "\n" (sStrs state)
-  return $ strDeclarations ++ code
+  return $ intercalate "\n" (sStrs state) ++ code
 
 addFuncDefinition :: [TopDef] -> Compl ()
 addFuncDefinition []           = return ()
@@ -77,15 +76,15 @@ compileFuncDef (FnDef _ retType (Ident name) args block) = do
                , sVenv  = sVenv prevState
                , sStore = sStore prevState
                }
-  let blockCore = show $ DefineI ctype name argsCode initArgsCode blockCode
+  return $ show $ DefineI ctype name argsCode initArgsCode blockCode
 
-  case ctype of
-    CVoid -> return $ blockCore ++ show RetVoidI ++ "}\n"
-    CStr  -> return $ blockCore ++ show RetDummyStrI ++ "}\n"
-    CClass (Ident name) fields ->
-      return $ blockCore ++ "ret %" ++ name ++ "* null \n}\n"
-    _ -> return $ blockCore ++ show (RetDummyI ctype) ++ "}\n"
-
+{- Compile function declaration arguments 
+    Params:
+      arguments
+    Returns:
+      arguments code
+      arguments' initialization code
+-}
 compileArgs :: [Arg] -> Compl (ArgsCode, InitArgsCode)
 compileArgs [] = do
   return ("", "")
@@ -105,6 +104,12 @@ compileArgs (arg : args) = do
 compileBlock :: Block -> Compl LLVMCode
 compileBlock (Block __ stmts) = compileStmts stmts
 
+{- Compile statements
+    Params:
+      statements
+    Returns:
+      llvm code
+-}
 compileStmts :: [Stmt] -> Compl LLVMCode
 compileStmts []             = return ""
 compileStmts (stmt : stmts) = do
@@ -112,6 +117,12 @@ compileStmts (stmt : stmts) = do
   code2 <- compileStmts stmts
   return (code1 ++ code2)
 
+{- Compile statement
+    Params:
+      statement
+    Returns:
+      llvm code
+-}
 compileStmt :: Stmt -> Compl LLVMCode
 compileStmt (Empty __               ) = return ""
 compileStmt (BStmt _ (Block _ stmts)) = do
@@ -162,7 +173,7 @@ compileStmt (Ret __ expr) = do
       return (code ++ "ret i1 " ++ show (BoolV boolVal) ++ "\n")
     VoidV       -> return ""
     NullV ctype -> return $ "ret " ++ show ctype ++ " null\n"
-compileStmt (VRet _                   ) = return (show VRetI)
+compileStmt (VRet _                   ) = return (show $ RetDummyI CVoid)
 compileStmt (Cond _ (ELitTrue  _) stmt) = compileStmt stmt
 compileStmt (Cond _ (ELitFalse _) stmt) = return ""
 compileStmt (Cond __ expr stmt) =
@@ -194,15 +205,17 @@ compileStmt (SExp __ expr) = do
 allocObj :: Ident -> Ident -> Compl LLVMCode
 allocObj classIdent varIdent = do
   classType <- getClass classIdent
-
   newVar    <- addVar classType varIdent
-
-  (Reg n)   <- useNewReg
-  let varIdent = "_tmp" ++ show n
-
+  varIdent  <- genVarIdent
   return $ show (AddClassI varIdent newVar classType)
 
-
+{- Initialize new variable
+    Params:
+      variable type
+      item to initialize with 
+    Returns:
+      llvm code
+-}
 initVar :: CType -> [Item] -> Compl LLVMCode
 initVar varType [] = return ""
 initVar CStr ((NoInit p i) : is) = initVar CStr (Init p i (EString p "") : is)
@@ -210,57 +223,50 @@ initVar CInt ((NoInit p i) : is) = initVar CInt (Init p i (ELitInt p 0) : is)
 initVar CBool ((NoInit p i) : is) = initVar CBool (Init p i (ELitFalse p) : is)
 initVar (CClass classIdent _) ((NoInit __ ident) : items) = do
   classType <- getClass classIdent
-
   newVar    <- addVar classType ident
-
   varCode   <- initVar classType items
-
-  let declCode = show (AddNullI newVar classType)
-  return (varCode ++ declCode)
-
+  return (varCode ++ show (AddNullI newVar classType))
 initVar varType ((NoInit __ ident) : items) = do
   newVar  <- addVar varType ident
   varCode <- initVar varType items
-  let declCode = show (AddV newVar varType)
+  let declC = show (AddV newVar varType)
   case varType of
-    CStr -> return (varCode ++ declCode)
-    _    -> return (varCode ++ declCode ++ show (InitI newVar varType) ++ "\n")
-
+    CStr -> return (varCode ++ declC)
+    _    -> return (varCode ++ declC ++ show (InitI newVar varType) ++ "\n")
 initVar (CClass classIdent _) ((Init __ ident expr) : items) = do
   (exprReg, exprCode, _) <- compileExpr expr
-
-
   classType              <- getClass classIdent
 
   newVar                 <- addVar classType ident
-
   varCode                <- initVar classType items
 
-  let declCode = show (AddNullI newVar classType)
-
-  let initCode = exprCode ++ show (SetV newVar classType exprReg)
-
-  return (varCode ++ declCode ++ initCode)
-
+  let declC = show (AddNullI newVar classType)
+  let initC = exprCode ++ show (SetV newVar classType exprReg)
+  return (varCode ++ declC ++ initC)
 initVar varType ((Init __ ident expr) : items) = do
   (exprReg, exprCode, _) <- compileExpr expr
-
   newVar                 <- addVar varType ident
-  varsCode               <- initVar varType items
-  let declCode = show (AddV newVar varType)
 
-  let initCode = exprCode ++ show (SetV newVar varType exprReg)
+  varsCode               <- initVar varType items
+
+  let declC = show (AddV newVar varType)
+  let initC = exprCode ++ show (SetV newVar varType exprReg) ++ "\n"
   case varType of
-    CStr -> return (varsCode ++ declCode ++ initCode)
-    _ ->
-      return
-        (varsCode ++ declCode ++ show (InitI newVar varType) ++ initCode ++ "\n"
-        )
+    CStr -> return (varsCode ++ declC ++ initC)
+    _    -> return (varsCode ++ declC ++ show (InitI newVar varType) ++ initC)
 
 ------------------------------------------- Expressions ---------------------------------------------
 
 type ExprResult = (Val, LLVMCode, CType)
 
+{- Complie expresion
+    Params:
+      expresion
+    Returns:
+      expresion value
+      llvm code
+      expresion type
+-}
 compileExpr :: Expr -> Compl ExprResult
 compileExpr (ENull __ ident) = do
   (ctype, fields) <- getProc ident
@@ -442,7 +448,7 @@ compileCmpExpr e1 e2 operator = do
   return
     ( RegV resultRegister
     , code1 ++ code2 ++ show
-      (CompareInstruction resultRegister operator type1 result1 result2)
+      (CompareI resultRegister operator type1 result1 result2)
     , CBool
     )
 
@@ -454,7 +460,7 @@ compileCmpExpr e1 e2 operator = do
 -}
 compileAndOr :: Expr -> LogicalOperator -> Expr -> Compl ExprResult
 compileAndOr e1 operator e2 = do
-  ident          <- logicalCmpVar
+  ident          <- genVarIdent
   initVarCode    <- initVar CBool [Init __ ident (ELitTrue __)]
   setVarToE1Code <- compileStmt (Ass __ (LVar __ ident) e1)
   setVarToE2Code <- compileStmt
