@@ -240,7 +240,7 @@ initVar p1 varType ((Init p2 ident expr) : items) = do
 checkExpr :: Expr -> Compl ()
 checkExpr expr = do
   eType <- getExprType expr
-  _ <- assertExprType expr eType
+  _     <- assertExprType expr eType
   return ()
 
 checkReturn :: [Stmt] -> CType -> Compl Bool
@@ -286,7 +286,7 @@ checkReturn ((BStmt pos block) : stmts) expectedType = do
   r1 <- checkReturn bStmts expectedType
   r2 <- checkReturn stmts expectedType
   return (r1 || r2)
-checkReturn ((SExp p1 (EApp p2 (Ident "error") exprs)):stmts) _ =  return True
+checkReturn ((SExp p1 (EApp p2 (Ident "error") exprs)) : stmts) _ = return True
 checkReturn (stmt : stmts) expectedType = checkReturn stmts expectedType
 
 newContext :: (Ident, (CType, Bool)) -> (Ident, (CType, Bool))
@@ -348,14 +348,23 @@ checkIfIntOverflow :: Integer -> Pos -> Compl ()
 checkIfIntOverflow num pos =
   Control.Monad.when (num > 2147483647) $ printError pos "Integer overflow "
 
+getFieldType :: [(CType, Ident)] -> Ident -> CType
+getFieldType [] _ = CVoid
+getFieldType ((ctype, i1) : rest) i2 | i1 == i2  = ctype
+                                     | otherwise = getFieldType rest i2
+
 getExprType :: Expr -> Compl CType
 getExprType (EVar pos (LVar p2 ident        )) = assertDecl pos ident
 getExprType (EVar pos (LSField p2 expr ident)) = do
   objType <- getExprType expr
-  let (CClass i fields) = objType
-  e <- get
-  let (Just (CClass classIdent fields, modif)) = Map.lookup i e
-  return (CClass classIdent fields)
+  case objType of
+    (CClass i fields) -> do
+      e <- get
+      let (Just (CClass classIdent fields, modif)) = Map.lookup i e
+      let ctype = getFieldType fields ident
+      return ctype
+    ctype -> printError (hasPosition expr)
+                        (show ctype ++ " doesn't have field " ++ show ident)
 getExprType (ELitInt pos num) = do
   checkIfIntOverflow num pos
   return CInt
@@ -372,8 +381,8 @@ getExprType (EString pos string  ) = return CStr
 getExprType (EApp pos ident exprs) = do
   (CFun retType args) <- assertDecl pos ident
   return retType
-getExprType (EStruct p ident  ) = return $ CClass ident []
-getExprType (ENull   p ident  ) = return $ CClass ident []
+getExprType (EStruct p ident) = return $ CClass ident []
+getExprType (ENull   p ident) = return $ CClass ident []
 
 getField :: [(CType, Ident)] -> Ident -> CType
 getField ((ctype, fieldIdent) : fields) ident
@@ -381,19 +390,36 @@ getField ((ctype, fieldIdent) : fields) ident
   | otherwise           = getField fields ident
 getField [] ident = CVoid
 
+cannotCompare :: Pos -> String -> String -> Compl a
+cannotCompare pos s1 s2 =
+  printError pos $ "Cannot compare " ++ show s1 ++ " with " ++ show s2
+
 assertExprType :: Expr -> CType -> Compl Val
 assertExprType (EVar pos (LVar p2 ident)) exprType =
   assertVarType pos ident exprType
 assertExprType (EVar pos (LSField p2 expr ident)) exprType = do
   objType <- getExprType expr
-  let (CClass i fields) = objType
-  e <- get
-  let (Just (CClass classIdent fields, modif)) = Map.lookup i e
-  let ctype = getField fields ident
-  if ctype /= exprType
-    then do
-      printError pos "Error type"
-    else return ""
+  case objType of
+    (CClass i fields) -> do
+      e <- get
+      let (Just (CClass classIdent fields, modif)) = Map.lookup i e
+      let ctype = getField fields ident
+      case ctype of
+        CVoid ->
+          printError p2
+            $  identString classIdent
+            ++ " does not have property "
+            ++ identString ident
+        _ -> do
+          if ctype /= exprType
+            then do
+              printError pos $ show exprType ++ " expected"
+            else return ""
+    ctype ->
+      printError (hasPosition expr)
+        $  show ctype
+        ++ " doesn't have property "
+        ++ identString ident
 assertExprType (ELitInt pos num) CInt = do
   checkIfIntOverflow num pos
   return ""
@@ -411,31 +437,22 @@ assertExprType (ERel pos e1 op e2) CBool = do
   t2 <- getExprType e2
   case t1 of
     (CClass i1 _) -> do
-      let (CClass i2 _) = t2
-      if i1 == i2
-        then do
-          return ""
-        else
-          printError (hasPosition op)
-          $  "Cannot compare "
-          ++ show i1
-          ++ " with "
-          ++ show i2
+      case t2 of
+        (CClass i2 _) -> do
+          if i1 == i2
+            then do
+              return ""
+            else cannotCompare (hasPosition op) (show i1) (show i2)
+        _ -> cannotCompare (hasPosition op) (show i1) (show t2)
     _ -> do
       if t1 == t2
         then do
           case t1 of
-            CStr  -> printError (hasPosition op) "Cannot compare Strings"
-            CVoid -> printError (hasPosition op) "Cannot compare Voids"
-            CFun ct cts ->
-              printError (hasPosition op) "Cannot compare Functions"
-            _ -> return ""
-        else
-          printError (hasPosition op)
-          $  "Cannot compare "
-          ++ show t1
-          ++ " with "
-          ++ show t2
+            CStr     -> printError (hasPosition op) "Cannot compare Strings"
+            CVoid    -> printError (hasPosition op) "Cannot compare Voids"
+            CFun _ _ -> printError (hasPosition op) "Cannot compare Functions"
+            _        -> return ""
+        else cannotCompare (hasPosition op) (show t1) (show t2)
 assertExprType (EAdd pos e1 op e2) CInt = do
   assertExprType e1 CInt
   assertExprType e2 CInt

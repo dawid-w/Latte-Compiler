@@ -1,5 +1,4 @@
 {-# LANGUAGE FlexibleInstances #-}
-{-# LANGUAGE LambdaCase        #-}
 {-# LANGUAGE InstanceSigs #-}
 
 module Instructions where
@@ -172,11 +171,11 @@ instance Show Instruction where
     show (BrI exprReg lTrue lFalse)
       ++ show lTrue
       ++ ": \n"
-      ++ trueCode
+      ++ tab trueCode
       ++ show (JmpI lEnd)
       ++ show lFalse
       ++ ":\n"
-      ++ falseCode
+      ++ tab falseCode
       ++ show (JmpI lEnd)
       ++ show lEnd
       ++ ":\n"
