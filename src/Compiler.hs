@@ -140,7 +140,8 @@ compileStmt (Decl __ varType        items) = initVar (getCType varType) items
 compileStmt (Ass  __ (LVar p ident) expr ) = do
   (exprReg, exprCode, _) <- compileExpr expr
   (varType, var)         <- getVar ident
-  return (exprCode ++ show (SetV var varType exprReg))
+  return $ commentCode (identString ident ++ " = expr")
+                       (exprCode ++ show (SetV var varType exprReg))
 compileStmt (Ass __ (LSField p2 expr2 ident) expr) = do
   (exprReg , exprCode , CClass classIdent fields) <- compileExpr expr2
   (exprReg2, exprCode2, vtype                   ) <- compileExpr expr
@@ -149,7 +150,8 @@ compileStmt (Ass __ (LSField p2 expr2 ident) expr) = do
   let (fieldType, fieldNum) = getFieldNum fields ident
 
   reg <- useNewReg
-  return
+  return $ commentCode
+    (identString classIdent ++ "." ++ identString ident ++ " = expr")
     (exprCode ++ exprCode2 ++ show
       (SetFieldI reg classIdent exprReg fieldNum exprReg2 fieldType)
     )
@@ -240,8 +242,11 @@ initVar (CClass classIdent _) ((Init __ ident expr) : items) = do
   newVar                 <- addVar classType ident
   varCode                <- initVar classType items
 
-  let declC = show (AddNullI newVar classType)
-  let initC = exprCode ++ show (SetV newVar classType exprReg)
+  let declC = commentCode (identString ident ++ " declaration")
+        $ show (AddNullI newVar classType)
+  let initC =
+        commentCode (identString ident ++ " initialization") $ exprCode ++ show
+          (SetV newVar classType exprReg)
   return (varCode ++ declC ++ initC)
 initVar varType ((Init __ ident expr) : items) = do
   (exprReg, exprCode, _) <- compileExpr expr
@@ -249,11 +254,20 @@ initVar varType ((Init __ ident expr) : items) = do
 
   varsCode               <- initVar varType items
 
-  let declC = show (AddV newVar varType)
+  let declC = commentCode (identString ident ++ " declaration")
+        $ show (AddV newVar varType)
   let initC = exprCode ++ show (SetV newVar varType exprReg) ++ "\n"
   case varType of
-    CStr -> return (varsCode ++ declC ++ initC)
-    _    -> return (varsCode ++ declC ++ show (InitI newVar varType) ++ initC)
+    CStr -> return
+      (  varsCode
+      ++ declC
+      ++ commentCode (identString ident ++ " initialization") initC
+      )
+    _ -> return
+      (varsCode ++ declC ++ commentCode
+        (identString ident ++ " initialization")
+        (show (InitI newVar varType) ++ initC)
+      )
 
 ------------------------------------------- Expressions ---------------------------------------------
 
@@ -338,7 +352,12 @@ compileExpr (EApp __ (Ident name) exprs) = do
   (argStr , compileStr) <- compileArgsExpr exprs
   (retType, argsTypes ) <- getProc $ Ident name
   reg                   <- useNewReg
-  return (RegV reg, compileStr ++ show (CallI reg retType name argStr), retType)
+  return
+    ( RegV reg
+    , commentCode ("Call " ++ name ++ "()") $ compileStr ++ show
+      (CallI reg retType name argStr)
+    , retType
+    )
 compileExpr (EString __ str) = do
   reg <- useNewReg
   let (Reg num) = reg
