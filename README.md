@@ -28,3 +28,8 @@ make                            # build
 
 ## Dependencies
 Compiler uses **BNFC** to generate Latte parser.
+
+## Implemented features
+* front-end 
+* back-end LLVM 
+* structures
