@@ -2,7 +2,7 @@
 
 make > tmp.output 2>&1
 
-for filename in good/*.lat; do    
+for filename in tests/good/*.lat; do    
     ./latc_llvm $filename &> tmp.txt
     status=$?    
 

@@ -1,5 +1,0 @@
-
-int main() {
-  List l;
-  return 0;
-}
