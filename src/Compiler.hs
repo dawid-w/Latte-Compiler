@@ -227,14 +227,14 @@ initVar (CClass classIdent _) ((NoInit __ ident) : items) = do
   classType <- getClass classIdent
   newVar    <- addVar classType ident
   varCode   <- initVar classType items
-  return (varCode ++ show (AddNullI newVar classType))
+  return (show (AddNullI newVar classType) ++ varCode)
 initVar varType ((NoInit __ ident) : items) = do
   newVar  <- addVar varType ident
   varCode <- initVar varType items
   let declC = show (AddV newVar varType)
   case varType of
-    CStr -> return (varCode ++ declC)
-    _    -> return (varCode ++ declC ++ show (InitI newVar varType) ++ "\n")
+    CStr -> return (declC ++ varCode)
+    _    -> return (declC ++ show (InitI newVar varType) ++ "\n" ++ varCode)
 initVar (CClass classIdent _) ((Init __ ident expr) : items) = do
   (exprReg, exprCode, _) <- compileExpr expr
   classType              <- getClass classIdent
@@ -247,7 +247,7 @@ initVar (CClass classIdent _) ((Init __ ident expr) : items) = do
   let initC =
         commentCode (identString ident ++ " initialization") $ exprCode ++ show
           (SetV newVar classType exprReg)
-  return (varCode ++ declC ++ initC)
+  return (declC ++ initC ++ varCode)
 initVar varType ((Init __ ident expr) : items) = do
   (exprReg, exprCode, _) <- compileExpr expr
   newVar                 <- addVar varType ident
@@ -259,14 +259,15 @@ initVar varType ((Init __ ident expr) : items) = do
   let initC = exprCode ++ show (SetV newVar varType exprReg) ++ "\n"
   case varType of
     CStr -> return
-      (  varsCode
-      ++ declC
+      (  declC
       ++ commentCode (identString ident ++ " initialization") initC
+      ++ varsCode
       )
     _ -> return
-      (varsCode ++ declC ++ commentCode
-        (identString ident ++ " initialization")
-        (show (InitI newVar varType) ++ initC)
+      ( declC ++ commentCode 
+      (identString ident ++ " initialization")
+                     (show (InitI newVar varType) ++ initC)
+      ++ varsCode
       )
 
 ------------------------------------------- Expressions ---------------------------------------------

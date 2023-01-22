@@ -1,0 +1,10 @@
+###### Declarations order ######
+
+int main() {
+    int a =3, b = a, c = a + 1, d = b + c;
+    printInt(a);
+    printInt(b);
+    printInt(c);
+    printInt(d);
+    return 0;
+}
