@@ -27,6 +27,7 @@ data Env = Env
   , sLabel    :: Label
   , sStrs     :: [String]
   , sVar      :: Var
+  , sAllocs   :: [String]
   -- , sCenv     :: CEnv
   }
 
@@ -50,6 +51,7 @@ initEnv = Env
   , sLabel    = Lab 0
   , sStrs     = []
   , sVar      = Var 0
+  , sAllocs   = []
   -- , sCenv     = Map.empty
   }
 
@@ -59,6 +61,11 @@ initEnv = Env
 --   let penv = sPenv state
 --   Map.lookup k (Map k a)
 --   return ()
+
+addAlloc :: String -> Compl ()
+addAlloc allocStr = do
+  state <- get
+  put state { sAllocs = sAllocs state ++ [allocStr ++ "\n"] }
 
 addString :: String -> Compl ()
 addString decl = do
@@ -138,8 +145,8 @@ getProc :: Ident -> Compl (CType, [CType])
 getProc ident = do
   state <- get
   case Map.lookup ident $ sPenv state of
-    (Just (CFun retType argsTypes)) -> return (retType, argsTypes)
-    (Just (CClass ident fields)) -> return ((CClass ident fields),[])
+    (Just (CFun   retType argsTypes)) -> return (retType, argsTypes)
+    (Just (CClass ident   fields   )) -> return ((CClass ident fields), [])
 
   -- let (Just (CFun retType argsTypes)) = Map.lookup ident $ sPenv state
   -- return (retType, argsTypes)

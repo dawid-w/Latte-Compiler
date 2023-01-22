@@ -72,11 +72,12 @@ compileFuncDef (FnDef _ retType (Ident name) args block) = do
   blockCode                <- compileBlock block
   newState                 <- get
 
+  let allocs = commentCode (show name ++ "() allocs:") (tab $ intercalate "\n" (sAllocs newState))
   put newState { sPenv  = sPenv prevState
                , sVenv  = sVenv prevState
                , sStore = sStore prevState
                }
-  return $ show $ DefineI ctype name argsCode initArgsCode blockCode
+  return $ show $ DefineI ctype name argsCode (allocs ++ initArgsCode) blockCode
 
 {- Compile function declaration arguments 
     Params:
@@ -134,6 +135,7 @@ compileStmt (BStmt _ (Block _ stmts)) = do
             , sLabel    = sLabel newState
             , sStrs     = sStrs newState
             , sVar      = sVar newState
+            , sAllocs   = sAllocs newState
             }
   return code
 compileStmt (Decl __ varType        items) = initVar (getCType varType) items
@@ -227,14 +229,18 @@ initVar (CClass classIdent _) ((NoInit __ ident) : items) = do
   classType <- getClass classIdent
   newVar    <- addVar classType ident
   varCode   <- initVar classType items
+
+  let (CClass (Ident name) _) = classType
+  addAlloc $ show newVar ++ " = alloca %" ++ name ++ "*\n"
   return (show (AddNullI newVar classType) ++ varCode)
 initVar varType ((NoInit __ ident) : items) = do
   newVar  <- addVar varType ident
   varCode <- initVar varType items
   let declC = show (AddV newVar varType)
+  addAlloc declC
   case varType of
-    CStr -> return (declC ++ varCode)
-    _    -> return (declC ++ show (InitI newVar varType) ++ "\n" ++ varCode)
+    CStr -> return varCode
+    _    -> return (show (InitI newVar varType) ++ "\n" ++ varCode)
 initVar (CClass classIdent _) ((Init __ ident expr) : items) = do
   (exprReg, exprCode, _) <- compileExpr expr
   classType              <- getClass classIdent
@@ -247,6 +253,10 @@ initVar (CClass classIdent _) ((Init __ ident expr) : items) = do
   let initC =
         commentCode (identString ident ++ " initialization") $ exprCode ++ show
           (SetV newVar classType exprReg)
+
+  let (CClass (Ident name) _) = classType
+  addAlloc $ show newVar ++ " = alloca %" ++ name ++ "*\n"
+
   return (declC ++ initC ++ varCode)
 initVar varType ((Init __ ident expr) : items) = do
   (exprReg, exprCode, _) <- compileExpr expr
@@ -257,15 +267,12 @@ initVar varType ((Init __ ident expr) : items) = do
   let declC = commentCode (identString ident ++ " declaration")
         $ show (AddV newVar varType)
   let initC = exprCode ++ show (SetV newVar varType exprReg) ++ "\n"
+  addAlloc declC
   case varType of
     CStr -> return
-      (  declC
-      ++ commentCode (identString ident ++ " initialization") initC
-      ++ varsCode
-      )
+      (commentCode (identString ident ++ " initialization") initC ++ varsCode)
     _ -> return
-      ( declC ++ commentCode 
-      (identString ident ++ " initialization")
+      (  commentCode (identString ident ++ " initialization")
                      (show (InitI newVar varType) ++ initC)
       ++ varsCode
       )

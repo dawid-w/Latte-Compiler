@@ -62,17 +62,7 @@ instance Show Instruction where
       ++ show num
       ++ "\n"
   show (AddNullI v (CClass (Ident name) _)) =
-    show v
-      ++ " = alloca %"
-      ++ name
-      ++ "*\n"
-      ++ "store %"
-      ++ name
-      ++ "* null, %"
-      ++ name
-      ++ "** "
-      ++ show v
-      ++ "\n"
+    "store %" ++ name ++ "* null, %" ++ name ++ "** " ++ show v ++ "\n"
   show (AddNullI v _) = ""
   show (AddClassI tmp v (CClass (Ident name) _)) =
     "%"
