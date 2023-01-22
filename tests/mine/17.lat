@@ -1,0 +1,33 @@
+###### Scope 01 ######
+
+void tryOverwirteLocal(int x, int y, string s){
+    x = -1;
+    x = -1;
+    y = -1;
+    s = "error";
+}
+
+int main() {
+    int x = 1,y = x;
+    string s = "Hello world!";
+    tryOverwirteLocal(x,y,s);
+
+    int i =0;
+    while(i < 100){
+        int x = -1;
+        int y = -1;
+        string s = "error";
+        i++;
+    }
+
+    assert(x > 0);
+    assert(y > 0);
+    printString(s);
+    return 0;
+}
+
+void assert(boolean expr){
+    if(!expr){
+        error();
+    }
+}
